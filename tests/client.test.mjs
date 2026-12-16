@@ -6,12 +6,12 @@ import { fileURLToPath } from 'node:url'
 
 const source = await readFile(fileURLToPath(new URL('../client.js', import.meta.url)), 'utf8')
 
-function loadClient() {
+function loadClient(extra = {}) {
   let loaded = null
   const window = {
     __ModuleLoader__: { load(spec) { loaded = spec } },
   }
-  const context = { window, console, URL, URLSearchParams, document: undefined }
+  const context = { window, console, URL, URLSearchParams, document: undefined, ...extra }
   vm.runInNewContext(source, context, { filename: 'client.js' })
   return { preview: window.__DSH_TIPS_PREVIEW__, loaded }
 }
@@ -70,7 +70,7 @@ test('client module exposes a React mount seam and the registration seams', () =
     assert.equal(id, 'react')
     return fakeReact
   })
-  assert.equal(Array.from(plugin.inject).length, 0)
+  assert.deepEqual(Array.from(plugin.inject), ['slots'])
   assert.equal(typeof plugin.apply, 'function')
   assert.equal(plugin.__tips.PANEL_ID, 'dsh-tips')
   assert.equal(plugin.__tips.TAB_ID, 'dsh-tips:tips')
@@ -79,4 +79,31 @@ test('client module exposes a React mount seam and the registration seams', () =
   assert.equal(plugin.__tips.store.getSnapshot().status, 'idle')
   assert.equal(preview.COLOR_ORDER.length, 6)
   assert.equal(preview.SAMPLE_NOTES.length, 12)
+})
+
+test('http api resolves under the document-relative api/dsh-tips/ prefix', async () => {
+  const calls = []
+  const { preview } = loadClient({
+    document: { baseURI: 'http://dsh.test/base/' },
+    fetch: async (url, init) => {
+      calls.push({ url, init })
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, value: { notes: [] } }),
+      }
+    },
+  })
+  const api = preview.createHttpApi()
+  await api.list()
+  await api.create({ title: 'x' })
+  await api.update('a/b', { title: 'y' })
+  await api.remove('a/b')
+  assert.deepEqual(calls.map(call => `${call.init.method} ${call.url}`), [
+    'GET http://dsh.test/base/api/dsh-tips/notes',
+    'POST http://dsh.test/base/api/dsh-tips/notes',
+    'PATCH http://dsh.test/base/api/dsh-tips/notes/a%2Fb',
+    'DELETE http://dsh.test/base/api/dsh-tips/notes/a%2Fb',
+  ])
+  assert.equal(calls[0].init.credentials, 'same-origin')
 })

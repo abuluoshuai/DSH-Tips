@@ -49,13 +49,14 @@
 - `client.js`：单文件 Client 模块（`window.__ModuleLoader__.load`），不依赖构建/外部包。
   - 纯 JS 状态层：`createTipsStore({ api })`，共享 notes/status/error；HTTP API + 预览用 Memory API。
   - 纯 JS UI：`createApp({ variant: 'main' | 'tab', store })`，命令式 DOM；无 React 渲染依赖，便于预览与单测。
-  - React 薄包装：`require('react')` 后仅负责挂载/卸载 UI 与提供侧栏图标。
+  - React 薄包装：`require('react')` 后负责挂载/卸载 UI、提供侧栏图标，并向 DSH 注册入口。
   - Markdown：内置轻量渲染器，先整体 HTML 转义，再生成安全标签；链接仅允许 `http(s)`；不渲染原始 HTML。
   - 视图：列表 → 详情 → 编辑；删除二次确认；空态；加载/错误/重试；六色切换；`Esc` 返回；`Ctrl/Cmd+Enter` 保存。
-- 注册（子事项 5 落地）：
-  - `sidebar.panellist`：`id: dsh-tips`，`order: 87`，label `便笺`；点击由 DSH 打开主面板。
+- 注册（`apply(ctx)`，插件 `inject: ['slots']`）：
+  - `sidebar.panellist`：`id: dsh-tips`，`order: 87`，label `便笺`；图标组件接收 `{ size, active }`；点击由 DSH 打开主面板。
   - `main`：`key: dsh-tips`。
-  - `betterSidebar`：可选注入；`registerTab({ id: 'dsh-tips:tips', title: '便笺', description, icon, order: 41, single: true, component })`；不设 `bottomOnly`，因此同时出现在右侧栏与底栏的 `+` 菜单，可显示在两者中。未安装 better-sidebar 时主面板仍可用。
+  - `betterSidebar`：`ctx.inject(['betterSidebar'], ...)` 可选注入；`registerTab({ id: 'dsh-tips:tips', title: '便笺', description: '便笺墙：随手记下，点开看 Markdown 详情', icon, order: 41, single: true, component })`；不设 `bottomOnly`，因此同时出现在右侧栏与底栏的 `+` 菜单，可显示在两者中。未安装 better-sidebar 时主面板仍可用。
+  - 清理：`slots.inject` / `slots.register` 的 effect 归插件 fiber，卸载或 HMR 时自动撤销；`registerTab` 返回的 disposer 由 `sidebarCtx.effect` 托管。因此不再额外包一层 `ctx.effect`。
 - 预览：`preview.html` 使用 Memory API + 同一份 `client.js`，不需要 DSH 即可打开验证 UI。
 
 ## 5. Scher 接入
@@ -67,9 +68,9 @@
 
 ## 6. 验收清单
 
-- [ ] Host：增删改查、排序、验证、持久化、API 错误码、路由守卫、并发写入。
-- [ ] Client：列表/详情/编辑/新建/删除确认/换色/空态/加载与错误；Markdown 安全；容器宽度自适应。
-- [ ] 注册：左上角便笺、主面板、better-sidebar 右侧栏与底栏 `+` 菜单；三处数据同步。
-- [ ] Scher：默认启用、modules/README/CHANGELOG/版本；本地安装后可加载。
-- [ ] 设计对照：4 列小卡、详情 Markdown、编辑/换色、删除确认；窄容器 2 列。
-- [ ] 推送 DSH-Tips 与 DSH-Scher 两个仓库。
+- [x] Host：增删改查、排序、验证、持久化、API 错误码、路由守卫、并发写入。
+- [x] Client：列表/详情/编辑/新建/删除确认/换色/空态/加载与错误；Markdown 安全；容器宽度自适应。
+- [x] 注册：左上角便笺、主面板、better-sidebar 右侧栏引导/`+` 菜单、底栏 `+` 菜单；三处数据同步。真实 DSH 中已验证（见 README 更新记录/交付说明）。
+- [x] Scher：默认启用、modules/README/CHANGELOG/版本；本地安装后可加载。
+- [x] 设计对照：4 列小卡、详情 Markdown、编辑/换色、删除确认；窄容器 2 列。
+- [x] 推送 DSH-Tips 与 DSH-Scher 两个仓库。

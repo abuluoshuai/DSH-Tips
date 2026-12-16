@@ -3,7 +3,7 @@
  *
  * One self-contained Client module: the note store, the HTTP client, the
  * Markdown renderer, the imperative note-wall UI, the React mount wrappers and
- * (in the registration step) the DSH sidebar/main + better-sidebar tab wiring.
+ * the DSH sidebar/main + better-sidebar tab wiring.
  *
  * The UI itself is plain DOM so it can be mounted in the main panel, in a
  * better-sidebar tab (narrow right sidebar or wide bottom workbench) and in
@@ -377,7 +377,9 @@
 
   // ── HTTP API + preview API ───────────────────────────────────────────────
   function createHttpApi() {
-    const base = () => new URL('api/dsh-tips', document.baseURI)
+    // The trailing slash matters: `new URL('notes', base)` resolves relative
+    // to the prefix only when the base ends with `/`.
+    const base = () => new URL('api/dsh-tips/', document.baseURI)
     async function request(method, path, body) {
       const url = new URL(`notes${path}`, base())
       let response
@@ -1129,12 +1131,61 @@ ssh -J jump user@inner
         const TabView = createMount('tab', store)
 
         /**
-         * Registration is added in the entry-registration step; until then the
-         * module loads cleanly without contributing slots.
+         * Wire the note wall into DSH:
+         * - `sidebar.panellist` (left-nav icon) + `main` (full panel): the nav
+         *   entry id must equal the main panel key, which is how the shell
+         *   connects a click on the icon to the central panel. The icon receives
+         *   the sidebar's `{ size, active }` owner share.
+         * - `betterSidebar` (optional): the same UI becomes a tab type for the
+         *   right sidebar and the bottom workbench. `ctx.inject` waits for the
+         *   service, so load order between the plugins does not matter, and a
+         *   standalone install simply never runs this block. The tab omits
+         *   `bottomOnly` on purpose: only then is the type offered in BOTH the
+         *   right sidebar and the bottom `+` menu.
+         *
+         * Cleanup: `ctx.slots.inject` and `ctx.slots.register` already register
+         * their effects on this plugin fiber (the slots service wraps both in
+         * `ctx.effect`), so plugin unload / HMR removes the contributions with
+         * no extra `ctx.effect` wrapper here. `registerTab` only returns a
+         * disposer, so it is installed through `sidebarCtx.effect`.
          */
-        function apply() {}
+        function apply(ctx) {
+          // The sidebar entry id must equal the main panel key.
+          ctx.slots.inject('sidebar.panellist', () =>
+            ctx.slots.register(
+              { name: 'sidebar.panellist', id: PANEL_ID, order: 87, label: () => '便笺' },
+              TipsIcon,
+            ),
+          )
 
-        return { inject: [], apply, __tips: { store, MainView, TabView, TipsIcon, PANEL_ID, TAB_ID } }
+          ctx.slots.inject('main', () =>
+            ctx.slots.register({ name: 'main', key: PANEL_ID }, MainView),
+          )
+
+          ctx.inject(['betterSidebar'], sidebarCtx => {
+            const sidebar = sidebarCtx.betterSidebar
+            if (sidebar === null || sidebar === undefined || typeof sidebar.registerTab !== 'function') return
+            sidebarCtx.effect(
+              () =>
+                sidebar.registerTab({
+                  id: TAB_ID,
+                  title: '便笺',
+                  description: '便笺墙：随手记下，点开看 Markdown 详情',
+                  icon: size => React.createElement(TipsIcon, { size }),
+                  order: 41,
+                  single: true,
+                  component: TabView,
+                }),
+              'dsh-tips: better-sidebar tab',
+            )
+          })
+        }
+
+        return {
+          inject: ['slots'],
+          apply,
+          __tips: { store, MainView, TabView, TipsIcon, PANEL_ID, TAB_ID },
+        }
       },
     })
   }
